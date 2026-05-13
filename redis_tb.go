@@ -97,14 +97,31 @@ type redisTokenBucket struct {
 
 // NewRedisTokenBucket creates a new redisTokenBucket with the given Redis client.
 // It initializes the Lua script that will be used for atomic rate limit operations.
-func NewRedisTokenBucket(client *redis.Client, rate int64, maxTokens int64, refillInterval time.Duration) Backend {
+func NewRedisTokenBucket(client *redis.Client, rate int64, maxTokens int64, refillInterval time.Duration) (Backend, error) {
+
+	if client == nil {
+		return nil, ErrBackendRequired
+	}
+
+	if rate <= 0 {
+		return nil, ErrInvalidRate
+	}
+
+	if maxTokens <= 0 {
+		return nil, ErrInvalidMaxTokens
+	}
+
+	if refillInterval <= 0 {
+		return nil, ErrInvalidRefillInterval
+	}
+
 	return &redisTokenBucket{
 		client:         client,
 		rate:           rate,
 		maxTokens:      maxTokens,
 		refillInterval: refillInterval,
 		script:         redis.NewScript(rateLimitScript),
-	}
+	}, nil
 }
 
 // AllowN checks if a request is allowed based on the rate limit.

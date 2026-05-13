@@ -28,7 +28,19 @@ type memoryTokenBucket struct {
 }
 
 // NewMemoryTokenBucket creates a new instance of memoryTokenBucket and starts a janitor goroutine.
-func NewMemoryTokenBucket(rate int64, maxTokens int64, refillInterval time.Duration) Backend {
+func NewMemoryTokenBucket(rate int64, maxTokens int64, refillInterval time.Duration) (Backend, error) {
+
+	if rate <= 0 {
+		return nil, ErrInvalidRate
+	}
+
+	if maxTokens <= 0 {
+		return nil, ErrInvalidMaxTokens
+	}
+
+	if refillInterval <= 0 {
+		return nil, ErrInvalidRefillInterval
+	}
 
 	m := &memoryTokenBucket{
 		rate:           rate,
@@ -43,7 +55,7 @@ func NewMemoryTokenBucket(rate int64, maxTokens int64, refillInterval time.Durat
 	// Start the background goroutine to clean up unused buckets
 	go m.janitor()
 
-	return m
+	return m, nil
 }
 
 // Allow checks if a request is permitted for the given key using a token bucket algorithm.
