@@ -21,7 +21,10 @@ func newTestRedisTokenBucket(t *testing.T, rate int64, maxTokens int64, refillIn
 		Addr: mr.Addr(),
 	})
 
-	backendI := NewRedisTokenBucket(client, rate, maxTokens, refillInterval)
+	backendI, err := NewRedisTokenBucket(client, rate, maxTokens, refillInterval)
+	if err != nil {
+		t.Fatalf("unexpected error creating RedisTokenBucket: %v", err)
+	}
 
 	backend := backendI.(*redisTokenBucket)
 
@@ -29,6 +32,100 @@ func newTestRedisTokenBucket(t *testing.T, rate int64, maxTokens int64, refillIn
 }
 
 // --- Constructor ---
+
+func TestNewRedisTokenBucket_Constructor(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+
+	tests := []struct {
+		name           string
+		client         *redis.Client
+		rate           int64
+		maxTokens      int64
+		refillInterval time.Duration
+		wantErr        error
+	}{
+		{
+			name:           "valid parameters",
+			client:         client,
+			rate:           10,
+			maxTokens:      10,
+			refillInterval: time.Second,
+			wantErr:        nil,
+		},
+		{
+			name:           "nil client",
+			client:         nil,
+			rate:           10,
+			maxTokens:      10,
+			refillInterval: time.Second,
+			wantErr:        ErrBackendRequired,
+		},
+		{
+			name:           "zero rate",
+			client:         client,
+			rate:           0,
+			maxTokens:      10,
+			refillInterval: time.Second,
+			wantErr:        ErrInvalidRate,
+		},
+		{
+			name:           "negative rate",
+			client:         client,
+			rate:           -5,
+			maxTokens:      10,
+			refillInterval: time.Second,
+			wantErr:        ErrInvalidRate,
+		},
+		{
+			name:           "zero max tokens",
+			client:         client,
+			rate:           10,
+			maxTokens:      0,
+			refillInterval: time.Second,
+			wantErr:        ErrInvalidMaxTokens,
+		},
+		{
+			name:           "negative max tokens",
+			client:         client,
+			rate:           10,
+			maxTokens:      -1,
+			refillInterval: time.Second,
+			wantErr:        ErrInvalidMaxTokens,
+		},
+		{
+			name:           "zero refill interval",
+			client:         client,
+			rate:           10,
+			maxTokens:      10,
+			refillInterval: 0,
+			wantErr:        ErrInvalidRefillInterval,
+		},
+		{
+			name:           "negative refill interval",
+			client:         client,
+			rate:           10,
+			maxTokens:      10,
+			refillInterval: -time.Second,
+			wantErr:        ErrInvalidRefillInterval,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			backend, err := NewRedisTokenBucket(tt.client, tt.rate, tt.maxTokens, tt.refillInterval)
+			if err != tt.wantErr {
+				t.Errorf("NewRedisTokenBucket() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr != nil && backend != nil {
+				t.Error("expected nil backend when error is returned")
+			}
+			if tt.wantErr == nil && backend == nil {
+				t.Error("expected non-nil backend when no error")
+			}
+		})
+	}
+}
 
 func TestNewRedisTokenBucket_ReturnsNonNil(t *testing.T) {
 	backend, _ := newTestRedisTokenBucket(t, 10, 10, time.Second)
@@ -490,12 +587,15 @@ func TestRedisAllow_FailsOnClosedConnection(t *testing.T) {
 		Addr: mr.Addr(),
 	})
 
-	backend := NewRedisTokenBucket(client, 10, 100, time.Second)
+	backend, err := NewRedisTokenBucket(client, 10, 100, time.Second)
+	if err != nil {
+		t.Fatalf("unexpected error creating backend: %v", err)
+	}
 
 	// Close the miniredis server to simulate a connection failure.
 	mr.Close()
 
-	_, err := backend.AllowN(context.Background(), "key1", 1)
+	_, err = backend.AllowN(context.Background(), "key1", 1)
 	if err == nil {
 		t.Fatal("expected error when Redis connection is closed")
 	}

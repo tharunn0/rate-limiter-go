@@ -7,10 +7,127 @@ import (
 	"time"
 )
 
+// newTestMemoryTokenBucket is a test helper that creates a memoryTokenBucket
+// and fails the test immediately if the constructor returns an error.
+func newTestMemoryTokenBucket(t *testing.T, rate int64, maxTokens int64, refillInterval time.Duration) Backend {
+	t.Helper()
+
+	backend, err := NewMemoryTokenBucket(rate, maxTokens, refillInterval)
+	if err != nil {
+		t.Fatalf("unexpected error creating MemoryTokenBucket: %v", err)
+	}
+
+	return backend
+}
+
+// newTestMemoryTokenBucketInternal is a test helper that returns the concrete
+// *memoryTokenBucket type for tests that need access to internal fields.
+func newTestMemoryTokenBucketInternal(t *testing.T, rate int64, maxTokens int64, refillInterval time.Duration) *memoryTokenBucket {
+	t.Helper()
+
+	backend := newTestMemoryTokenBucket(t, rate, maxTokens, refillInterval)
+
+	return backend.(*memoryTokenBucket)
+}
+
+// --- Constructor Validation ---
+
+func TestNewMemoryTokenBucket_Constructor(t *testing.T) {
+	tests := []struct {
+		name           string
+		rate           int64
+		maxTokens      int64
+		refillInterval time.Duration
+		wantErr        error
+	}{
+		{
+			name:           "valid parameters",
+			rate:           10,
+			maxTokens:      10,
+			refillInterval: time.Second,
+			wantErr:        nil,
+		},
+		{
+			name:           "zero rate",
+			rate:           0,
+			maxTokens:      10,
+			refillInterval: time.Second,
+			wantErr:        ErrInvalidRate,
+		},
+		{
+			name:           "negative rate",
+			rate:           -5,
+			maxTokens:      10,
+			refillInterval: time.Second,
+			wantErr:        ErrInvalidRate,
+		},
+		{
+			name:           "zero max tokens",
+			rate:           10,
+			maxTokens:      0,
+			refillInterval: time.Second,
+			wantErr:        ErrInvalidMaxTokens,
+		},
+		{
+			name:           "negative max tokens",
+			rate:           10,
+			maxTokens:      -1,
+			refillInterval: time.Second,
+			wantErr:        ErrInvalidMaxTokens,
+		},
+		{
+			name:           "zero refill interval",
+			rate:           10,
+			maxTokens:      10,
+			refillInterval: 0,
+			wantErr:        ErrInvalidRefillInterval,
+		},
+		{
+			name:           "negative refill interval",
+			rate:           10,
+			maxTokens:      10,
+			refillInterval: -time.Second,
+			wantErr:        ErrInvalidRefillInterval,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			backend, err := NewMemoryTokenBucket(tt.rate, tt.maxTokens, tt.refillInterval)
+			if err != tt.wantErr {
+				t.Errorf("NewMemoryTokenBucket() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr != nil && backend != nil {
+				t.Error("expected nil backend when error is returned")
+			}
+			if tt.wantErr == nil && backend == nil {
+				t.Error("expected non-nil backend when no error")
+			}
+		})
+	}
+}
+
+func TestNewMemoryTokenBucket_ReturnsNonNil(t *testing.T) {
+	backend := newTestMemoryTokenBucketInternal(t, 10, 10, time.Second)
+
+	if backend == nil {
+		t.Fatal("expected non-nil memoryTokenBucket")
+	}
+	if backend.buckets == nil {
+		t.Fatal("expected non-nil buckets map")
+	}
+	if backend.rate != 10 {
+		t.Fatalf("expected rate 10, got %d", backend.rate)
+	}
+	if backend.maxToken != 10 {
+		t.Fatalf("expected maxToken 10, got %d", backend.maxToken)
+	}
+}
+
 // --- Basic Allow Behavior ---
 
 func TestAllow_FirstRequestAllowed(t *testing.T) {
-	backend := NewMemoryTokenBucket(10, 10, time.Second)
+	backend := newTestMemoryTokenBucket(t, 10, 10, time.Second)
 
 	res, err := backend.AllowN(context.Background(), "key1", 1)
 
@@ -29,7 +146,7 @@ func TestAllow_FirstRequestAllowed(t *testing.T) {
 }
 
 func TestAllow_ExhaustAllTokens(t *testing.T) {
-	backend := NewMemoryTokenBucket(5, 5, time.Second)
+	backend := newTestMemoryTokenBucket(t, 5, 5, time.Second)
 	ctx := context.Background()
 
 	// Consume all 5 tokens one by one.
@@ -65,7 +182,7 @@ func TestAllow_ExhaustAllTokens(t *testing.T) {
 }
 
 func TestAllow_CostGreaterThanOne(t *testing.T) {
-	backend := NewMemoryTokenBucket(10, 10, time.Second)
+	backend := newTestMemoryTokenBucket(t, 10, 10, time.Second)
 	ctx := context.Background()
 
 	// Request with cost 3 from a bucket of 10.
@@ -82,7 +199,7 @@ func TestAllow_CostGreaterThanOne(t *testing.T) {
 }
 
 func TestAllow_CostExceedsAvailableTokens(t *testing.T) {
-	backend := NewMemoryTokenBucket(10, 10, time.Second)
+	backend := newTestMemoryTokenBucket(t, 10, 10, time.Second)
 	ctx := context.Background()
 
 	// Consume 8 of 10 tokens.
@@ -107,7 +224,7 @@ func TestAllow_CostExceedsAvailableTokens(t *testing.T) {
 }
 
 func TestAllow_CostEqualToMaxTokens(t *testing.T) {
-	backend := NewMemoryTokenBucket(10, 10, time.Second)
+	backend := newTestMemoryTokenBucket(t, 10, 10, time.Second)
 	ctx := context.Background()
 
 	// A single request that costs exactly the full bucket.
@@ -130,7 +247,7 @@ func TestAllow_CostEqualToMaxTokens(t *testing.T) {
 }
 
 func TestAllow_CostExceedsMaxTokens(t *testing.T) {
-	backend := NewMemoryTokenBucket(10, 10, time.Second)
+	backend := newTestMemoryTokenBucket(t, 10, 10, time.Second)
 	ctx := context.Background()
 
 	// A request whose cost is larger than the bucket can ever hold.
@@ -155,7 +272,7 @@ func TestAllow_CostExceedsMaxTokens(t *testing.T) {
 
 func TestAllow_TokenRefillAfterWait(t *testing.T) {
 	// rate=5, maxTokens=5, refillInterval=100ms => tokenInterval = 100ms/5 = 20ms per token
-	backend := NewMemoryTokenBucket(5, 5, 100*time.Millisecond).(*memoryTokenBucket)
+	backend := newTestMemoryTokenBucketInternal(t, 5, 5, 100*time.Millisecond)
 	ctx := context.Background()
 
 	// Exhaust all tokens.
@@ -180,7 +297,7 @@ func TestAllow_TokenRefillAfterWait(t *testing.T) {
 
 func TestAllow_RefillCapsAtMaxTokens(t *testing.T) {
 	// rate=5, maxTokens=5, refillInterval=100ms => tokenInterval = 20ms per token
-	backend := NewMemoryTokenBucket(5, 5, 100*time.Millisecond).(*memoryTokenBucket)
+	backend := newTestMemoryTokenBucketInternal(t, 5, 5, 100*time.Millisecond)
 	ctx := context.Background()
 
 	// Use 2 of 5 tokens.
@@ -203,7 +320,7 @@ func TestAllow_RefillCapsAtMaxTokens(t *testing.T) {
 
 func TestAllow_PartialRefillNotEnough(t *testing.T) {
 	// rate=5, maxTokens=5, refillInterval=1s => tokenInterval = 1s/5 = 200ms per token
-	backend := NewMemoryTokenBucket(5, 5, time.Second).(*memoryTokenBucket)
+	backend := newTestMemoryTokenBucketInternal(t, 5, 5, time.Second)
 	ctx := context.Background()
 
 	// Exhaust all tokens.
@@ -226,7 +343,7 @@ func TestAllow_PartialRefillNotEnough(t *testing.T) {
 // --- Key Isolation ---
 
 func TestAllow_DifferentKeysAreIsolated(t *testing.T) {
-	backend := NewMemoryTokenBucket(5, 5, time.Second)
+	backend := newTestMemoryTokenBucket(t, 5, 5, time.Second)
 	ctx := context.Background()
 
 	// Exhaust key1.
@@ -248,7 +365,7 @@ func TestAllow_DifferentKeysAreIsolated(t *testing.T) {
 // --- Concurrency ---
 
 func TestAllow_ConcurrentAccess(t *testing.T) {
-	backend := NewMemoryTokenBucket(50, 50, time.Second)
+	backend := newTestMemoryTokenBucket(t, 50, 50, time.Second)
 	ctx := context.Background()
 
 	var (
@@ -293,7 +410,7 @@ func TestAllow_ConcurrentAccess(t *testing.T) {
 }
 
 func TestAllow_ConcurrentDifferentKeys(t *testing.T) {
-	backend := NewMemoryTokenBucket(10, 10, time.Second)
+	backend := newTestMemoryTokenBucket(t, 10, 10, time.Second)
 	ctx := context.Background()
 
 	var wg sync.WaitGroup
@@ -329,7 +446,7 @@ func TestAllow_ConcurrentDifferentKeys(t *testing.T) {
 // --- Janitor Cleanup ---
 
 func TestJanitor_CleansUpStaleBuckets(t *testing.T) {
-	backend := NewMemoryTokenBucket(10, 10, time.Second).(*memoryTokenBucket)
+	backend := newTestMemoryTokenBucketInternal(t, 10, 10, time.Second)
 	backend.stalePeriod = 200 * time.Millisecond
 	ctx := context.Background()
 
@@ -358,7 +475,7 @@ func TestJanitor_CleansUpStaleBuckets(t *testing.T) {
 }
 
 func TestJanitor_PreservesActiveBuckets(t *testing.T) {
-	backend := NewMemoryTokenBucket(100, 100, time.Second).(*memoryTokenBucket)
+	backend := newTestMemoryTokenBucketInternal(t, 100, 100, time.Second)
 	backend.stalePeriod = 300 * time.Millisecond
 	ctx := context.Background()
 
@@ -385,7 +502,7 @@ func TestJanitor_PreservesActiveBuckets(t *testing.T) {
 }
 
 func TestJanitor_SelectiveCleanup(t *testing.T) {
-	backend := NewMemoryTokenBucket(10, 10, time.Second).(*memoryTokenBucket)
+	backend := newTestMemoryTokenBucketInternal(t, 10, 10, time.Second)
 	backend.stalePeriod = 200 * time.Millisecond
 	ctx := context.Background()
 
@@ -418,7 +535,7 @@ func TestJanitor_SelectiveCleanup(t *testing.T) {
 // --- Edge Cases ---
 
 func TestAllow_ZeroCost(t *testing.T) {
-	backend := NewMemoryTokenBucket(10, 10, time.Second)
+	backend := newTestMemoryTokenBucket(t, 10, 10, time.Second)
 	ctx := context.Background()
 
 	res, err := backend.AllowN(ctx, "key1", 0)
@@ -438,7 +555,7 @@ func TestAllow_ZeroCost(t *testing.T) {
 
 func TestAllow_MaxTokenOfOne(t *testing.T) {
 	// rate=1, maxTokens=1, refillInterval=1s => tokenInterval = 1s per token
-	backend := NewMemoryTokenBucket(1, 1, time.Second)
+	backend := newTestMemoryTokenBucket(t, 1, 1, time.Second)
 	ctx := context.Background()
 
 	// First request allowed.
@@ -462,7 +579,7 @@ func TestAllow_MaxTokenOfOne(t *testing.T) {
 
 func TestAllow_RetryAfterAccuracy(t *testing.T) {
 	// rate=10, maxTokens=10, refillInterval=200ms => tokenInterval = 200ms/10 = 20ms per token
-	backend := NewMemoryTokenBucket(10, 10, 200*time.Millisecond)
+	backend := newTestMemoryTokenBucket(t, 10, 10, 200*time.Millisecond)
 	ctx := context.Background()
 
 	// Use 8 of 10, then request cost=5 (need 3 more).
@@ -478,7 +595,7 @@ func TestAllow_RetryAfterAccuracy(t *testing.T) {
 }
 
 func TestAllow_BucketRecreatedAfterJanitorCleanup(t *testing.T) {
-	backend := NewMemoryTokenBucket(5, 5, time.Second).(*memoryTokenBucket)
+	backend := newTestMemoryTokenBucketInternal(t, 5, 5, time.Second)
 	backend.stalePeriod = 200 * time.Millisecond
 	ctx := context.Background()
 
@@ -502,7 +619,7 @@ func TestAllow_BucketRecreatedAfterJanitorCleanup(t *testing.T) {
 }
 
 func TestAllow_MultipleRapidRequests(t *testing.T) {
-	backend := NewMemoryTokenBucket(100, 100, time.Second)
+	backend := newTestMemoryTokenBucket(t, 100, 100, time.Second)
 	ctx := context.Background()
 
 	var lastRemaining int64
@@ -527,7 +644,7 @@ func TestAllow_MultipleRapidRequests(t *testing.T) {
 
 func TestAllow_LargeRefillInterval(t *testing.T) {
 	// rate=5, maxTokens=5, refillInterval=1h => tokenInterval = 1h/5 = 12min per token
-	backend := NewMemoryTokenBucket(5, 5, time.Hour)
+	backend := newTestMemoryTokenBucket(t, 5, 5, time.Hour)
 	ctx := context.Background()
 
 	// Use all tokens with a very long refill.
@@ -544,7 +661,7 @@ func TestAllow_LargeRefillInterval(t *testing.T) {
 }
 
 func TestAllow_ContextNotUsedButAccepted(t *testing.T) {
-	backend := NewMemoryTokenBucket(10, 10, time.Second)
+	backend := newTestMemoryTokenBucket(t, 10, 10, time.Second)
 
 	// Verify that a cancelled context doesn't cause errors
 	// (current implementation doesn't use context, but the interface accepts it).
