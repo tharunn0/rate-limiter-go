@@ -17,4 +17,7 @@ var (
 
 	// ErrRateTooHigh is returned when the rate is too high for the refill interval (resulting in a zero token interval).
 	ErrRateTooHigh = errors.New("rate is too high for the refill interval")
+
+	// ErrInvalidStalePeriod is returned when the stale period is less than or equal to zero.
+	ErrInvalidStalePeriod = errors.New("stalePeriod must be greater than zero")
 )
