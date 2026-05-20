@@ -12,7 +12,11 @@ import (
 func newTestMemoryTokenBucket(t *testing.T, rate int64, maxTokens int64, refillInterval time.Duration) Backend {
 	t.Helper()
 
-	backend, err := NewMemoryTokenBucket(rate, maxTokens, refillInterval)
+	backend, err := NewMemoryTokenBucket(
+		WithRate(rate),
+		WithMaxTokens(maxTokens),
+		WithRefillInterval(refillInterval),
+	)
 	if err != nil {
 		t.Fatalf("unexpected error creating MemoryTokenBucket: %v", err)
 	}
@@ -93,7 +97,11 @@ func TestNewMemoryTokenBucket_Constructor(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			backend, err := NewMemoryTokenBucket(tt.rate, tt.maxTokens, tt.refillInterval)
+			backend, err := NewMemoryTokenBucket(
+				WithRate(tt.rate),
+				WithMaxTokens(tt.maxTokens),
+				WithRefillInterval(tt.refillInterval),
+			)
 			if err != tt.wantErr {
 				t.Errorf("NewMemoryTokenBucket() error = %v, wantErr %v", err, tt.wantErr)
 			}

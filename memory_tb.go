@@ -25,32 +25,68 @@ type memoryTokenBucket struct {
 
 	buckets     map[string]*bucket
 	stalePeriod time.Duration
+
+	closeCh chan struct{}
+}
+
+type mtbOption func(*memoryTokenBucket)
+
+func WithRate(rate int64) mtbOption {
+	return func(m *memoryTokenBucket) {
+		m.rate = rate
+	}
+}
+
+func WithMaxTokens(maxTokens int64) mtbOption {
+	return func(m *memoryTokenBucket) {
+		m.maxToken = maxTokens
+	}
+}
+
+func WithRefillInterval(refillInterval time.Duration) mtbOption {
+	return func(m *memoryTokenBucket) {
+		m.refillInterval = refillInterval
+	}
+}
+
+func WithStalePeriod(stalePeriod time.Duration) mtbOption {
+	return func(m *memoryTokenBucket) {
+		m.stalePeriod = stalePeriod
+	}
 }
 
 // NewMemoryTokenBucket creates a new instance of memoryTokenBucket and starts a janitor goroutine.
-func NewMemoryTokenBucket(rate int64, maxTokens int64, refillInterval time.Duration) (Backend, error) {
-
-	if rate <= 0 {
-		return nil, ErrInvalidRate
-	}
-
-	if maxTokens <= 0 {
-		return nil, ErrInvalidMaxTokens
-	}
-
-	if refillInterval <= 0 {
-		return nil, ErrInvalidRefillInterval
-	}
+func NewMemoryTokenBucket(options ...mtbOption) (Backend, error) {
 
 	m := &memoryTokenBucket{
-		rate:           rate,
-		maxToken:       maxTokens,
-		refillInterval: refillInterval,
+		rate:           1,
+		maxToken:       1000,
+		refillInterval: time.Second,
 		buckets:        make(map[string]*bucket),
 		stalePeriod:    defaultStalePeriod,
 	}
 
-	m.tokenInterval = refillInterval / time.Duration(rate)
+	for _, option := range options {
+		option(m)
+	}
+
+	if m.rate <= 0 {
+		return nil, ErrInvalidRate
+	}
+
+	if m.maxToken <= 0 {
+		return nil, ErrInvalidMaxTokens
+	}
+
+	if m.refillInterval <= 0 {
+		return nil, ErrInvalidRefillInterval
+	}
+
+	if m.stalePeriod <= 0 {
+		return nil, ErrInvalidStalePeriod
+	}
+
+	m.tokenInterval = m.refillInterval / time.Duration(m.rate)
 
 	// Start the background goroutine to clean up unused buckets
 	go m.janitor()
@@ -120,14 +156,31 @@ func (m *memoryTokenBucket) janitor() {
 	// The janitor runs every (half the stalePeriod)
 	ticker := time.NewTicker(m.stalePeriod / 2)
 
-	for range ticker.C {
-		m.mu.Lock()
-		now := time.Now()
-		for key, b := range m.buckets {
-			if now.Sub(b.lastRefill) >= m.stalePeriod {
-				delete(m.buckets, key)
-			}
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			m.evictStale()
+		case <-m.closeCh:
+			return
 		}
-		m.mu.Unlock()
 	}
+}
+
+// evictStale removes all buckets that have not been used in the last stalePeriod.
+func (m *memoryTokenBucket) evictStale() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	now := time.Now()
+	for key, b := range m.buckets {
+		if now.Sub(b.lastRefill) >= m.stalePeriod {
+			delete(m.buckets, key)
+		}
+	}
+}
+
+func (m *memoryTokenBucket) Close() {
+	close(m.closeCh)
 }

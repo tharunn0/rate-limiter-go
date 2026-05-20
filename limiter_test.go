@@ -7,7 +7,11 @@ import (
 )
 
 func TestNewLimiter(t *testing.T) {
-	backend, err := NewMemoryTokenBucket(5, 10, time.Second)
+	backend, err := NewMemoryTokenBucket(
+		WithRate(5),
+		WithMaxTokens(10),
+		WithRefillInterval(time.Second),
+	)
 	if err != nil {
 		t.Fatalf("unexpected error creating backend: %v", err)
 	}
@@ -43,7 +47,11 @@ func TestNewLimiter(t *testing.T) {
 
 func TestLimiter_Allow(t *testing.T) {
 	// 5 tokens per second => 200ms per token, max 10 tokens
-	backend, err := NewMemoryTokenBucket(5, 10, time.Second)
+	backend, err := NewMemoryTokenBucket(
+		WithRate(5),
+		WithMaxTokens(10),
+		WithRefillInterval(time.Second),
+	)
 	if err != nil {
 		t.Fatalf("unexpected error creating backend: %v", err)
 	}
