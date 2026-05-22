@@ -2,10 +2,10 @@ package valve
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/tharunn0/valve/clock"
+	"github.com/tharunn0/valve/shard"
 )
 
 // Default configuration values
@@ -19,13 +19,11 @@ const (
 // memorySlidingWindowCounter is an in-memory implementation of the Backend interface
 // using the sliding window counter algorithm.
 type memorySlidingWindowCounter struct {
-	mu sync.Mutex
-
 	limit      int64
 	windowSize time.Duration
 	precision  time.Duration
 
-	windows     map[string]*dualWindow
+	windows     *shard.Map[*dualWindow]
 	stalePeriod time.Duration
 
 	clock clock.Clock
@@ -80,7 +78,7 @@ func WithMemorySWCClock(clock clock.Clock) swcOption {
 func NewMemorySlidingWindowCounter(options ...swcOption) (Backend, error) {
 
 	m := &memorySlidingWindowCounter{
-		windows:     make(map[string]*dualWindow),
+		windows:     shard.NewMap[*dualWindow](),
 		limit:       defaultLimit,
 		windowSize:  defaultWindowSize,
 		precision:   defaultPrecision,
@@ -117,20 +115,22 @@ func NewMemorySlidingWindowCounter(options ...swcOption) (Backend, error) {
 
 // AllowN checks if a request is permitted for the given key using a sliding window counter with weighted dual window approach.
 func (m *memorySlidingWindowCounter) AllowN(ctx context.Context, key string, n int64) (Result, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	now := m.clock.Now()
 	currWindowStart := now.Truncate(m.windowSize)
 
+	// Get the shard and lock it to ensure thread-safety for map access and window updates.
+	s := m.windows.GetShard(key)
+	s.Lock()
+	defer s.Unlock()
+
 	// Initialize state for new keys if they don't exist.
-	w, exists := m.windows[key]
+	w, exists := s.Entries[key]
 	if !exists {
 		w = &dualWindow{
 			currStart: currWindowStart,
 			lastSeen:  now,
 		}
-		m.windows[key] = w
+		s.Entries[key] = w
 	}
 
 	// Advance buckets if the clock has moved into a new window.
@@ -257,14 +257,17 @@ func (m *memorySlidingWindowCounter) janitor() {
 
 // evictStale removes all keys from the windows map whose lastSeen timestamp is older than stalePeriod.
 func (m *memorySlidingWindowCounter) evictStale() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	cutoff := m.clock.Now().Add(-m.stalePeriod)
-	for key, w := range m.windows {
-		if w.lastSeen.Before(cutoff) {
-			delete(m.windows, key)
+	numShards := m.windows.NumShards()
+	for i := 0; i < numShards; i++ {
+		s := m.windows.GetShardByIndex(i)
+		s.Lock()
+		for key, w := range s.Entries {
+			if w.lastSeen.Before(cutoff) {
+				delete(s.Entries, key)
+			}
 		}
+		s.Unlock()
 	}
 }
 

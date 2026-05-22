@@ -287,9 +287,10 @@ func TestAllow_TokenRefillAfterWait(t *testing.T) {
 	backend.AllowN(ctx, "key1", 5)
 
 	// Manually age the lastRefill to simulate time passing (60ms = 3 tokens at 20ms/token).
-	backend.mu.Lock()
-	backend.buckets["key1"].lastRefill = backend.buckets["key1"].lastRefill.Add(-60 * time.Millisecond)
-	backend.mu.Unlock()
+	s := backend.buckets.GetShard("key1")
+	s.Lock()
+	s.Entries["key1"].lastRefill = s.Entries["key1"].lastRefill.Add(-60 * time.Millisecond)
+	s.Unlock()
 
 	res, err := backend.AllowN(ctx, "key1", 2)
 	if err != nil {
@@ -312,9 +313,10 @@ func TestAllow_RefillCapsAtMaxTokens(t *testing.T) {
 	backend.AllowN(ctx, "key1", 2)
 
 	// Age by 1 second (far beyond refill), but bucket should cap at 5.
-	backend.mu.Lock()
-	backend.buckets["key1"].lastRefill = backend.buckets["key1"].lastRefill.Add(-1 * time.Second)
-	backend.mu.Unlock()
+	s := backend.buckets.GetShard("key1")
+	s.Lock()
+	s.Entries["key1"].lastRefill = s.Entries["key1"].lastRefill.Add(-1 * time.Second)
+	s.Unlock()
 
 	res, _ := backend.AllowN(ctx, "key1", 1)
 	if !res.Allow {
@@ -335,9 +337,10 @@ func TestAllow_PartialRefillNotEnough(t *testing.T) {
 	backend.AllowN(ctx, "key1", 5)
 
 	// Age by only 100ms, which is less than one tokenInterval of 200ms.
-	backend.mu.Lock()
-	backend.buckets["key1"].lastRefill = backend.buckets["key1"].lastRefill.Add(-100 * time.Millisecond)
-	backend.mu.Unlock()
+	s := backend.buckets.GetShard("key1")
+	s.Lock()
+	s.Entries["key1"].lastRefill = s.Entries["key1"].lastRefill.Add(-100 * time.Millisecond)
+	s.Unlock()
 
 	res, _ := backend.AllowN(ctx, "key1", 1)
 	if res.Allow {
@@ -462,20 +465,21 @@ func TestJanitor_CleansUpStaleBuckets(t *testing.T) {
 	backend.AllowN(ctx, "stale-key", 1)
 
 	// Verify it exists.
-	backend.mu.Lock()
-	if _, ok := backend.buckets["stale-key"]; !ok {
-		backend.mu.Unlock()
+	s := backend.buckets.GetShard("stale-key")
+	s.Lock()
+	if _, ok := s.Entries["stale-key"]; !ok {
+		s.Unlock()
 		t.Fatal("expected bucket to exist after Allow")
 	}
-	backend.mu.Unlock()
+	s.Unlock()
 
 	// Wait for the janitor to run (stalePeriod + janitor interval of stalePeriod/2 + buffer).
 	time.Sleep(backend.stalePeriod + backend.stalePeriod/2 + 50*time.Millisecond)
 
 	// Bucket should have been cleaned up.
-	backend.mu.Lock()
-	_, exists := backend.buckets["stale-key"]
-	backend.mu.Unlock()
+	s.Lock()
+	_, exists := s.Entries["stale-key"]
+	s.Unlock()
 
 	if exists {
 		t.Fatal("expected stale bucket to be cleaned up by janitor")
@@ -500,9 +504,10 @@ func TestJanitor_PreservesActiveBuckets(t *testing.T) {
 	// Sleep again, but less than stalePeriod from last activity.
 	time.Sleep(100 * time.Millisecond)
 
-	backend.mu.Lock()
-	_, exists := backend.buckets["active-key"]
-	backend.mu.Unlock()
+	s := backend.buckets.GetShard("active-key")
+	s.Lock()
+	_, exists := s.Entries["active-key"]
+	s.Unlock()
 
 	if !exists {
 		t.Fatal("expected active bucket to be preserved by janitor")
@@ -527,10 +532,15 @@ func TestJanitor_SelectiveCleanup(t *testing.T) {
 	// Give janitor time to run again.
 	time.Sleep(backend.stalePeriod/2 + 50*time.Millisecond)
 
-	backend.mu.Lock()
-	_, staleExists := backend.buckets["stale-key"]
-	_, freshExists := backend.buckets["fresh-key"]
-	backend.mu.Unlock()
+	staleShard := backend.buckets.GetShard("stale-key")
+	staleShard.Lock()
+	_, staleExists := staleShard.Entries["stale-key"]
+	staleShard.Unlock()
+
+	freshShard := backend.buckets.GetShard("fresh-key")
+	freshShard.Lock()
+	_, freshExists := freshShard.Entries["fresh-key"]
+	freshShard.Unlock()
 
 	if staleExists {
 		t.Fatal("expected stale-key to be cleaned up")

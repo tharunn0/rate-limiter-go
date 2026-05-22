@@ -2,10 +2,10 @@ package valve
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/tharunn0/valve/clock"
+	"github.com/tharunn0/valve/shard"
 )
 
 const (
@@ -23,14 +23,13 @@ type bucket struct {
 
 // memoryTokenBucket is an in-memory implementation of the Backend interface.
 type memoryTokenBucket struct {
-	mu             sync.Mutex
 	rate           int64
 	maxToken       int64
 	refillInterval time.Duration
 
 	tokenInterval time.Duration
 
-	buckets     map[string]*bucket
+	buckets     *shard.Map[*bucket]
 	stalePeriod time.Duration
 
 	clock clock.Clock
@@ -77,7 +76,7 @@ func NewMemoryTokenBucket(options ...mtbOption) (Backend, error) {
 		rate:           defaultRate,
 		maxToken:       defaultMaxToken,
 		refillInterval: defaultRefillInterval,
-		buckets:        make(map[string]*bucket),
+		buckets:        shard.NewMap[*bucket](),
 		stalePeriod:    defaultStalePeriod,
 		clock:          clock.NewReal(),
 	}
@@ -112,20 +111,21 @@ func NewMemoryTokenBucket(options ...mtbOption) (Backend, error) {
 
 // Allow checks if a request is permitted for the given key using a token bucket algorithm.
 func (m *memoryTokenBucket) AllowN(ctx context.Context, key string, n int64) (Result, error) {
-	// Lock the store to ensure thread-safety for map access and bucket updates.
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	now := m.clock.Now()
 
+	// Get the shard and lock it to ensure thread-safety for map access and bucket updates.
+	s := m.buckets.GetShard(key)
+	s.Lock()
+	defer s.Unlock()
+
 	// Retrieve the bucket for the given key; create and store a new one if it doesn't exist.
-	b, ok := m.buckets[key]
+	b, ok := s.Entries[key]
 	if !ok {
 		b = &bucket{
 			tokens:     m.maxToken,
 			lastRefill: now,
 		}
-		m.buckets[key] = b
+		s.Entries[key] = b
 	}
 
 	// Calculate tokens to add based on the time elapsed since the last refill.
@@ -186,14 +186,17 @@ func (m *memoryTokenBucket) janitor() {
 
 // evictStale removes all buckets that have not been used in the last stalePeriod.
 func (m *memoryTokenBucket) evictStale() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	now := m.clock.Now()
-	for key, b := range m.buckets {
-		if now.Sub(b.lastRefill) >= m.stalePeriod {
-			delete(m.buckets, key)
+	numShards := m.buckets.NumShards()
+	for i := 0; i < numShards; i++ {
+		s := m.buckets.GetShardByIndex(i)
+		s.Lock()
+		for key, b := range s.Entries {
+			if now.Sub(b.lastRefill) >= m.stalePeriod {
+				delete(s.Entries, key)
+			}
 		}
+		s.Unlock()
 	}
 }
 

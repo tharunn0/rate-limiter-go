@@ -324,10 +324,11 @@ func TestSWCAllow_WindowSlideAdjacentWindow(t *testing.T) {
 	m.AllowN(ctx, "key1", 5)
 
 	// Simulate advancing to the next adjacent window.
-	m.mu.Lock()
-	w := m.windows["key1"]
+	s := m.windows.GetShard("key1")
+	s.Lock()
+	w := s.Entries["key1"]
 	w.currStart = w.currStart.Add(-m.windowSize)
-	m.mu.Unlock()
+	s.Unlock()
 
 	// After sliding, prevCount should absorb the old currCount.
 	// The new currCount should be 0, so we should be able to allow requests
@@ -350,10 +351,11 @@ func TestSWCAllow_WindowSlideWithLargeGap(t *testing.T) {
 	m.AllowN(ctx, "key1", 10)
 
 	// Move the window start back by 3 windows to simulate a large gap.
-	m.mu.Lock()
-	w := m.windows["key1"]
+	s := m.windows.GetShard("key1")
+	s.Lock()
+	w := s.Entries["key1"]
 	w.currStart = w.currStart.Add(-3 * m.windowSize)
-	m.mu.Unlock()
+	s.Unlock()
 
 	// After a large gap, history is discarded; limit should be fully available.
 	res, err := m.AllowN(ctx, "key1", 10)
@@ -508,19 +510,20 @@ func TestSWCJanitor_CleansUpStaleWindows(t *testing.T) {
 
 	m.AllowN(ctx, "stale-key", 1)
 
-	m.mu.Lock()
-	if _, ok := m.windows["stale-key"]; !ok {
-		m.mu.Unlock()
+	s := m.windows.GetShard("stale-key")
+	s.Lock()
+	if _, ok := s.Entries["stale-key"]; !ok {
+		s.Unlock()
 		t.Fatal("expected window to exist after AllowN")
 	}
-	m.mu.Unlock()
+	s.Unlock()
 
 	// Wait for janitor to run (stalePeriod + janitor interval + buffer).
 	time.Sleep(m.stalePeriod + m.stalePeriod/2 + 50*time.Millisecond)
 
-	m.mu.Lock()
-	_, exists := m.windows["stale-key"]
-	m.mu.Unlock()
+	s.Lock()
+	_, exists := s.Entries["stale-key"]
+	s.Unlock()
 
 	if exists {
 		t.Fatal("expected stale window to be cleaned up by janitor")
@@ -538,9 +541,10 @@ func TestSWCJanitor_PreservesActiveWindows(t *testing.T) {
 	m.AllowN(ctx, "active-key", 1)
 	time.Sleep(100 * time.Millisecond)
 
-	m.mu.Lock()
-	_, exists := m.windows["active-key"]
-	m.mu.Unlock()
+	s := m.windows.GetShard("active-key")
+	s.Lock()
+	_, exists := s.Entries["active-key"]
+	s.Unlock()
 
 	if !exists {
 		t.Fatal("expected active window to be preserved by janitor")
@@ -562,10 +566,15 @@ func TestSWCJanitor_SelectiveCleanup(t *testing.T) {
 
 	time.Sleep(m.stalePeriod/2 + 50*time.Millisecond)
 
-	m.mu.Lock()
-	_, staleExists := m.windows["stale-key"]
-	_, freshExists := m.windows["fresh-key"]
-	m.mu.Unlock()
+	staleShard := m.windows.GetShard("stale-key")
+	staleShard.Lock()
+	_, staleExists := staleShard.Entries["stale-key"]
+	staleShard.Unlock()
+
+	freshShard := m.windows.GetShard("fresh-key")
+	freshShard.Lock()
+	_, freshExists := freshShard.Entries["fresh-key"]
+	freshShard.Unlock()
 
 	if staleExists {
 		t.Fatal("expected stale-key to be cleaned up")
