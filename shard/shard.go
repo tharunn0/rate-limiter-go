@@ -39,28 +39,3 @@ func (m *Map[V]) GetShardByIndex(idx int) *Shard[V] {
 func (m *Map[V]) NumShards() int {
 	return defaultNumShards
 }
-
-// Get retrieves the value for a key in a thread-safe way.
-func (m *Map[V]) Get(key string) (V, bool) {
-	shard := m.GetShard(key)
-	shard.RLock()
-	val, ok := shard.Entries[key]
-	shard.RUnlock()
-	return val, ok
-}
-
-// Set stores a value for a key in a thread-safe way.
-func (m *Map[V]) Set(key string, val V) {
-	shard := m.GetShard(key)
-	shard.Lock()
-	shard.Entries[key] = val
-	shard.Unlock()
-}
-
-// Delete removes a key in a thread-safe way.
-func (m *Map[V]) Delete(key string) {
-	shard := m.GetShard(key)
-	shard.Lock()
-	delete(shard.Entries, key)
-	shard.Unlock()
-}
