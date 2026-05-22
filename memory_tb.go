@@ -4,9 +4,16 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/tharunn0/valve/clock"
 )
 
-const defaultStalePeriod = 1 * time.Hour
+const (
+	defaultRate           = 1
+	defaultMaxToken       = 1000
+	defaultRefillInterval = time.Second
+	defaultStalePeriod    = 1 * time.Hour
+)
 
 // bucket holds the state for a single rate-limited key.
 type bucket struct {
@@ -25,6 +32,8 @@ type memoryTokenBucket struct {
 
 	buckets     map[string]*bucket
 	stalePeriod time.Duration
+
+	clock clock.Clock
 
 	closeCh chan struct{}
 }
@@ -55,15 +64,22 @@ func WithStalePeriod(stalePeriod time.Duration) mtbOption {
 	}
 }
 
+func WithClock(c clock.Clock) mtbOption {
+	return func(m *memoryTokenBucket) {
+		m.clock = c
+	}
+}
+
 // NewMemoryTokenBucket creates a new instance of memoryTokenBucket and starts a janitor goroutine.
 func NewMemoryTokenBucket(options ...mtbOption) (Backend, error) {
 
 	m := &memoryTokenBucket{
-		rate:           1,
-		maxToken:       1000,
-		refillInterval: time.Second,
+		rate:           defaultRate,
+		maxToken:       defaultMaxToken,
+		refillInterval: defaultRefillInterval,
 		buckets:        make(map[string]*bucket),
 		stalePeriod:    defaultStalePeriod,
+		clock:          clock.NewReal(),
 	}
 
 	for _, option := range options {
@@ -100,7 +116,7 @@ func (m *memoryTokenBucket) AllowN(ctx context.Context, key string, n int64) (Re
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	now := time.Now()
+	now := m.clock.Now()
 
 	// Retrieve the bucket for the given key; create and store a new one if it doesn't exist.
 	b, ok := m.buckets[key]
@@ -173,7 +189,7 @@ func (m *memoryTokenBucket) evictStale() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	now := time.Now()
+	now := m.clock.Now()
 	for key, b := range m.buckets {
 		if now.Sub(b.lastRefill) >= m.stalePeriod {
 			delete(m.buckets, key)

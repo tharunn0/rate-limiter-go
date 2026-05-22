@@ -85,12 +85,11 @@ func NewMemorySlidingWindowCounter(options ...swcOption) (Backend, error) {
 		windowSize:  defaultWindowSize,
 		precision:   defaultPrecision,
 		stalePeriod: defaultStalePeriodSWC,
+		// Set the clock
+		// Default to system clock, but allow overriding via option
+		clock:       clock.NewReal(),
 		stopJanitor: make(chan struct{}),
 	}
-
-	// Set the clock
-	// Default to system clock, but allow overriding via option
-	m.clock = clock.NewReal()
 
 	for _, option := range options {
 		option(m)
@@ -121,7 +120,7 @@ func (m *memorySlidingWindowCounter) AllowN(ctx context.Context, key string, n i
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	now := time.Now()
+	now := m.clock.Now()
 	currWindowStart := now.Truncate(m.windowSize)
 
 	// Initialize state for new keys if they don't exist.
@@ -261,7 +260,7 @@ func (m *memorySlidingWindowCounter) evictStale() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cutoff := time.Now().Add(-m.stalePeriod)
+	cutoff := m.clock.Now().Add(-m.stalePeriod)
 	for key, w := range m.windows {
 		if w.lastSeen.Before(cutoff) {
 			delete(m.windows, key)
