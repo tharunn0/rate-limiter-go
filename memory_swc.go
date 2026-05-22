@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/tharunn0/valve/clock"
 )
 
 // Default configuration values
@@ -26,6 +28,8 @@ type memorySlidingWindowCounter struct {
 	windows     map[string]*dualWindow
 	stalePeriod time.Duration
 
+	clock clock.Clock
+
 	stopJanitor chan struct{}
 }
 
@@ -39,36 +43,72 @@ type dualWindow struct {
 	lastSeen time.Time
 }
 
+type swcOption func(*memorySlidingWindowCounter)
+
+func WithSWCLimit(limit int64) swcOption {
+	return func(m *memorySlidingWindowCounter) {
+		m.limit = limit
+	}
+}
+
+func WithSWCWindowSize(windowSize time.Duration) swcOption {
+	return func(m *memorySlidingWindowCounter) {
+		m.windowSize = windowSize
+	}
+}
+
+func WithSWCPrecision(precision time.Duration) swcOption {
+	return func(m *memorySlidingWindowCounter) {
+		m.precision = precision
+	}
+}
+
+func WithSWCStalePeriod(stalePeriod time.Duration) swcOption {
+	return func(m *memorySlidingWindowCounter) {
+		m.stalePeriod = stalePeriod
+	}
+}
+
+func WithMemorySWCClock(clock clock.Clock) swcOption {
+	return func(m *memorySlidingWindowCounter) {
+		m.clock = clock
+	}
+}
+
 // NewMemorySlidingWindowCounter creates a new instance of memorySlidingWindowCounter
 // and starts a janitor goroutine for cleaning up stale windows.
-func NewMemorySlidingWindowCounter(
-	limit int64,
-	windowSize time.Duration,
-	precision time.Duration,
-	stalePeriod time.Duration,
-) (Backend, error) {
-	if limit <= 0 {
+func NewMemorySlidingWindowCounter(options ...swcOption) (Backend, error) {
+
+	m := &memorySlidingWindowCounter{
+		windows:     make(map[string]*dualWindow),
+		limit:       defaultLimit,
+		windowSize:  defaultWindowSize,
+		precision:   defaultPrecision,
+		stalePeriod: defaultStalePeriodSWC,
+		stopJanitor: make(chan struct{}),
+	}
+
+	// Set the clock
+	// Default to system clock, but allow overriding via option
+	m.clock = clock.NewReal()
+
+	for _, option := range options {
+		option(m)
+	}
+
+	if m.limit <= 0 {
 		return nil, ErrInvalidRate
 	}
-	if stalePeriod <= 0 {
+	if m.stalePeriod <= 0 {
 		return nil, ErrInvalidStalePeriod
 	}
 
 	// Auto-correct precision: must be a meaningful fraction of windowSize.
-	if precision <= 0 || precision >= windowSize {
-		precision = windowSize / 10
-		if precision == 0 {
-			precision = 100 * time.Millisecond
+	if m.precision <= 0 || m.precision >= m.windowSize {
+		m.precision = m.windowSize / 10
+		if m.precision == 0 {
+			m.precision = 100 * time.Millisecond
 		}
-	}
-
-	m := &memorySlidingWindowCounter{
-		windows:     make(map[string]*dualWindow),
-		limit:       limit,
-		windowSize:  windowSize,
-		precision:   precision,
-		stalePeriod: stalePeriod,
-		stopJanitor: make(chan struct{}),
 	}
 
 	go m.janitor()

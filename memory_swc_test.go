@@ -12,7 +12,12 @@ import (
 func newTestMemorySWC(t *testing.T, limit int64, windowSize, precision, stalePeriod time.Duration) Backend {
 	t.Helper()
 
-	backend, err := NewMemorySlidingWindowCounter(limit, windowSize, precision, stalePeriod)
+	backend, err := NewMemorySlidingWindowCounter(
+		WithSWCLimit(limit),
+		WithSWCWindowSize(windowSize),
+		WithSWCPrecision(precision),
+		WithSWCStalePeriod(stalePeriod),
+	)
 	if err != nil {
 		t.Fatalf("unexpected error creating MemorySlidingWindowCounter: %v", err)
 	}
@@ -84,7 +89,12 @@ func TestNewMemorySWC_Constructor(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			backend, err := NewMemorySlidingWindowCounter(tt.limit, tt.windowSize, tt.precision, tt.stalePeriod)
+			backend, err := NewMemorySlidingWindowCounter(
+				WithSWCLimit(tt.limit),
+				WithSWCWindowSize(tt.windowSize),
+				WithSWCPrecision(tt.precision),
+				WithSWCStalePeriod(tt.stalePeriod),
+			)
 			if err != tt.wantErr {
 				t.Errorf("NewMemorySlidingWindowCounter() error = %v, wantErr %v", err, tt.wantErr)
 			}
