@@ -7,11 +7,11 @@ type Clock interface {
 	Now() time.Time
 }
 
-// RealClock is a Clock implementation that uses the actual system time.
+// Real is a Clock implementation that uses the actual system time.
 type RealClock struct{}
 
-// NewRealClock creates and returns a new Clock that uses the system time.
-func NewRealClock() Clock {
+// NewReal creates and returns a new Clock that uses the system time.
+func NewReal() Clock {
 	return &RealClock{}
 }
 
@@ -19,17 +19,17 @@ func NewRealClock() Clock {
 func (r *RealClock) Now() time.Time { return time.Now() }
 
 // Mock is a Clock implementation that provides controllable time for testing.
-type Mock struct {
+type MockClock struct {
 	t time.Time
 }
 
-// NewMockClock creates and returns a Mock clock initialized to the given time.
-func NewMockClock(t time.Time) Clock {
-	return &Mock{t: t}
+// NewMock creates and returns a Mock clock initialized to the given time.
+func NewMock(t time.Time) Clock {
+	return &MockClock{t: t}
 }
 
 // Now returns the current mocked time.
-func (m *Mock) Now() time.Time { return m.t }
+func (m *MockClock) Now() time.Time { return m.t }
 
 // Advance moves the mocked time forward by the specified duration.
-func (m *Mock) Advance(d time.Duration) { m.t = m.t.Add(d) }
+func (m *MockClock) Advance(d time.Duration) { m.t = m.t.Add(d) }

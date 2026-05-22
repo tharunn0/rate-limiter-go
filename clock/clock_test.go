@@ -6,14 +6,14 @@ import (
 )
 
 func TestRealClock(t *testing.T) {
-	c := NewRealClock()
+	c := NewReal()
 	if c == nil {
-		t.Fatal("NewRealClock() returned nil")
+		t.Fatal("NewReal() returned nil")
 	}
 
 	// Verify the type of the returned clock
 	if _, ok := c.(*RealClock); !ok {
-		t.Errorf("NewRealClock() did not return a *RealClock, got %T", c)
+		t.Errorf("NewReal() did not return a *RealClock, got %T", c)
 	}
 
 	t1 := c.Now()
@@ -31,15 +31,15 @@ func TestRealClock(t *testing.T) {
 
 func TestMockClock(t *testing.T) {
 	initial := time.Date(2026, time.May, 22, 12, 0, 0, 0, time.UTC)
-	c := NewMockClock(initial)
+	c := NewMock(initial)
 	if c == nil {
-		t.Fatal("NewMockClock() returned nil")
+		t.Fatal("NewMock() returned nil")
 	}
 
 	// Verify type
-	mock, ok := c.(*Mock)
+	mock, ok := c.(*MockClock)
 	if !ok {
-		t.Fatalf("NewMockClock() did not return a *Mock clock, got %T", c)
+		t.Fatalf("NewMock() did not return a *MockClock, got %T", c)
 	}
 
 	// Test Now()
