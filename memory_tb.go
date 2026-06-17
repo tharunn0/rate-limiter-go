@@ -15,7 +15,6 @@ const (
 	defaultStalePeriod    = 1 * time.Hour
 )
 
-// bucket holds the state for a single rate-limited key.
 type bucket struct {
 	tokens     int64
 	lastRefill time.Time
@@ -69,7 +68,6 @@ func WithClock(c clock.Clock) mtbOption {
 	}
 }
 
-// NewMemoryTokenBucket creates a new instance of memoryTokenBucket and starts a janitor goroutine.
 func NewMemoryTokenBucket(options ...mtbOption) (Backend, error) {
 
 	m := &memoryTokenBucket{
@@ -103,22 +101,19 @@ func NewMemoryTokenBucket(options ...mtbOption) (Backend, error) {
 
 	m.tokenInterval = m.refillInterval / time.Duration(m.rate)
 
-	// Start the background goroutine to clean up unused buckets
 	go m.janitor()
 
 	return m, nil
 }
 
-// Allow checks if a request is permitted for the given key using a token bucket algorithm.
+// Allow checks if a request is allowed for the given key using a token bucket algorithm.
 func (m *memoryTokenBucket) AllowN(ctx context.Context, key string, n int64) (Result, error) {
 	now := m.clock.Now()
 
-	// Get the shard and lock it to ensure thread-safety for map access and bucket updates.
 	s := m.buckets.GetShard(key)
 	s.Lock()
 	defer s.Unlock()
 
-	// Retrieve the bucket for the given key; create and store a new one if it doesn't exist.
 	b, ok := s.Entries[key]
 	if !ok {
 		b = &bucket{
@@ -128,26 +123,21 @@ func (m *memoryTokenBucket) AllowN(ctx context.Context, key string, n int64) (Re
 		s.Entries[key] = b
 	}
 
-	// Calculate tokens to add based on the time elapsed since the last refill.
 	elapsed := now.Sub(b.lastRefill)
 	tokensToAdd := int64(elapsed / m.tokenInterval)
 
 	if tokensToAdd > 0 {
 		b.tokens += tokensToAdd
 
-		// Cap the tokens at maxToken.
 		if b.tokens > m.maxToken {
 			b.tokens = m.maxToken
 		}
 
-		// Update the lastRefill time by adding the exact duration of added tokens.
-		// This prevents "drift" and ensures precise refill timing.
 		b.lastRefill = b.lastRefill.Add(time.Duration(tokensToAdd) * m.tokenInterval)
 	}
 
 	var res Result
 
-	// Check if the bucket has enough tokens for the requested cost.
 	if b.tokens >= n {
 		b.tokens -= n
 
@@ -167,9 +157,7 @@ func (m *memoryTokenBucket) AllowN(ctx context.Context, key string, n int64) (Re
 	return res, nil
 }
 
-// janitor runs in a background goroutine to periodically clean up stale buckets.
 func (m *memoryTokenBucket) janitor() {
-	// The janitor runs every (half the stalePeriod)
 	ticker := time.NewTicker(m.stalePeriod / 2)
 
 	defer ticker.Stop()
@@ -184,7 +172,6 @@ func (m *memoryTokenBucket) janitor() {
 	}
 }
 
-// evictStale removes all buckets that have not been used in the last stalePeriod.
 func (m *memoryTokenBucket) evictStale() {
 	now := m.clock.Now()
 	numShards := m.buckets.NumShards()

@@ -86,7 +86,6 @@ return {
 `
 
 // redisTokenBucket implements the Backend interface using Redis as the backend.
-// It utilizes Lua scripts to guarantee atomicity of rate limit evaluations.
 type redisTokenBucket struct {
 	client         *redis.Client
 	rate           int64
@@ -95,8 +94,6 @@ type redisTokenBucket struct {
 	script         *redis.Script
 }
 
-// NewRedisTokenBucket creates a new redisTokenBucket with the given Redis client.
-// It initializes the Lua script that will be used for atomic rate limit operations.
 func NewRedisTokenBucket(client *redis.Client, rate int64, maxTokens int64, refillInterval time.Duration) (Backend, error) {
 
 	if client == nil {
@@ -124,9 +121,6 @@ func NewRedisTokenBucket(client *redis.Client, rate int64, maxTokens int64, refi
 	}, nil
 }
 
-// AllowN checks if a request is allowed based on the rate limit.
-// It executes the rate limit Lua script on the Redis server to atomically deduct the cost
-// and return the current state of the bucket.
 func (r *redisTokenBucket) AllowN(ctx context.Context, key string, n int64) (Result, error) {
 	keys := []string{key}
 
@@ -138,14 +132,12 @@ func (r *redisTokenBucket) AllowN(ctx context.Context, key string, n int64) (Res
 
 	res := Result{}
 
-	// Execute the pre-loaded Lua script.
 	result, err := r.script.Run(ctx, r.client, keys, args...).Result()
 	if err != nil {
 		res.Allow = false
 		return res, fmt.Errorf("failed to execute rate limit script: %w", err)
 	}
 
-	// Parse the results from the Lua script and extract the values.
 	resList, ok := result.([]any)
 	if !ok || len(resList) < 3 {
 		res.Allow = false

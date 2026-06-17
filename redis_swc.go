@@ -22,8 +22,7 @@ type redisSlidingWindowCounter struct {
 	script         *redis.Script
 }
 
-// NewRedisSlidingWindowCounter creates a new redisSlidingWindowCounter with the given Redis client.
-// It initializes the Lua script that will be used for atomic sliding window counter operations.
+// NewRedisSlidingWindowCounter creates a new redisSlidingWindowCounter.
 func NewRedisSlidingWindowCounter(client *redis.Client, maxTokens uint32, refillInterval time.Duration) (Backend, error) {
 
 	if client == nil {
@@ -48,6 +47,5 @@ func NewRedisSlidingWindowCounter(client *redis.Client, maxTokens uint32, refill
 
 // Allow checks if a request is allowed based on the sliding window counter rate limit.
 func (r *redisSlidingWindowCounter) AllowN(ctx context.Context, key string, n int64) (Result, error) {
-	// TODO: implement sliding window counter logic with Lua script execution
 	return Result{}, nil
 }

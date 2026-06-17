@@ -34,8 +34,6 @@ func newTestMemorySWCInternal(t *testing.T, limit int64, windowSize, precision, 
 	return backend.(*memorySlidingWindowCounter)
 }
 
-// --- Constructor Validation ---
-
 func TestNewMemorySWC_Constructor(t *testing.T) {
 	tests := []struct {
 		name        string
